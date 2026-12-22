@@ -1,0 +1,254 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index dd7600f..add77bf 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -158,10 +158,15 @@ after pulling the first compressed chunk, so producing the archive cannot
+ serialize behind the reservation. The parallel-fragment plan is computed once
+ per save and shared by the framed and single-stream paths. If the uncompressed
+ source ends within the first 3 MiB, the archive is compressed in-process in
+-one call; larger archives stream through Bun's in-process `node:zlib` zstd
+-compressor. The `zstd` CLI is never executed: the compression-method decision
+-still mirrors upstream by checking whether it is on `PATH`, and restores
+-decode zstd in-process.
++one call instead of spawning a zstd child; larger archives hand the buffered
++bytes to the streaming compressor. The external zstd child defaults to one
++fewer than the available CPU count when at least three CPUs are present
++(`-T0` auto remains available through `FAST_CACHE_ZSTD_THREADS=0`) so the
++producer keeps a core; higher levels on tiny archives did not improve real
++service saves. The `zstd` CLI is optional at runtime: when it is on `PATH`,
++streaming saves use it for multi-threaded compression, and archives up to
++3 MiB still use Bun's in-process zstd. Without it, saves use gzip, matching
++upstream's cache-version decision, and restores decode zstd in-process.
+ Where Bun provides `fetch.preconnect`, the cache-service URL is
+ warmed as the bundle evaluates and the signed upload URL is warmed when the
+ upload sink is constructed; `FAST_CACHE_PRECONNECT=0` disables connection
+@@ -347,10 +352,14 @@ are low-risk to skip, but their saving is small compared with open/write/close.
+ - Save uses a bounded size-weighted sample of 128 KiB slices (largest files
+   plus an even spread over a bounded metadata scan) to compare zstd level 1
+   and 3 by estimated streaming completion `max(compress, upload)`; callers
+-  can override the level explicitly or disable sampling with
+-  `FAST_CACHE_ADAPTIVE_COMPRESSION=0`. Compression runs in Bun's
+-  `node:zlib` zstd stream in-process (single-threaded by default;
+-  `FAST_CACHE_ZSTD_WORKERS` opts into worker threads).
++  can override level/threads explicitly or disable sampling with
++  `FAST_CACHE_ADAPTIVE_COMPRESSION=0`. The zstd CLI is used when available
++  (level 3; macOS uses automatic threads `-T0` and Linux leaves one core for
++  the producer; large-file-dominated samples may use all cores), with Bun's
++  `node:zlib` zstd stream as fallback. At levels 1–3 the CLI uses 1 MiB
++  compression jobs to reduce per-worker buffers. `FAST_CACHE_ZSTD_JOB_SIZE`
++  overrides the job size in bytes; `0` lets zstd choose automatically.
++  Higher levels keep zstd's automatic job size by default.
+   Restore uses Bun's libzstd streaming
+   decoder. Hardlinks are resolved after the data stream in independent batches,
+   with a default concurrency of 32 (`FAST_CACHE_HARDLINK_CONCURRENCY=1`
+@@ -395,8 +404,8 @@ Lower-level tuning:
+   `FAST_CACHE_RANGE_BLOCK_BYTES`, `FAST_CACHE_RANGE_WINDOW_BYTES`.
+ - **Save:** `FAST_CACHE_PARALLEL_SAVE`, `FAST_CACHE_PARALLEL_MIN_CHILDREN`,
+   `FAST_CACHE_SYNC_READ`, `FAST_CACHE_NATIVE_WALK`, `FAST_CACHE_NATIVE_ENCODE`,
+-  `FAST_CACHE_ZSTD_WORKERS`, `FAST_CACHE_ZSTD_LEVEL`,
+-  `FAST_CACHE_ADAPTIVE_COMPRESSION`,
++  `FAST_CACHE_ZSTD_WORKERS`, `FAST_CACHE_ZSTD_LEVEL`, `FAST_CACHE_ZSTD_JOB_SIZE`,
++  `FAST_CACHE_ZSTD_THREADS`, `FAST_CACHE_ADAPTIVE_COMPRESSION`,
+   `FAST_CACHE_ADAPTIVE_SCAN_LIMIT`, `FAST_CACHE_ADAPTIVE_SAMPLE_FILES`,
+   `FAST_CACHE_ADAPTIVE_SAMPLE_BYTES`, `FAST_CACHE_ADAPTIVE_UPLOAD_MBPS`,
+   `FAST_CACHE_UPLOAD_BLOCK_SIZE`, `CACHE_UPLOAD_CHUNK_SIZE`,
+diff --git a/src/archive/compression.ts b/src/archive/compression.ts
+index 88a379a..67e94a9 100644
+--- a/src/archive/compression.ts
++++ b/src/archive/compression.ts
+@@ -8,7 +8,8 @@ import {
+   type ZstdOptions,
+ } from "node:zlib";
+ import { Transform } from "node:stream";
+-import { spawnSync } from "node:child_process";
++import { spawn, spawnSync, type ChildProcess } from "node:child_process";
++import { availableParallelism, cpus } from "node:os";
+ 
+ import { CompressionMethod } from "../constants";
+ import * as metrics from "../metrics";
+@@ -118,8 +119,86 @@ function createCompressor(
+ }
+ 
+ /**
+- * zstd exists and can be executed here.
++ * Compress through a separate zstd process, which uses libzstd's own
++ * multithreading. Worker-thread zstd inside this process can end the stream
++ * early on very large saves, so the process path is the way to keep parallel
++ * compression. The child is killed if the stream is destroyed.
+  */
++class ZstdProcessCompressor extends Transform {
++  private readonly child: ChildProcess;
++  private childClosed = false;
++  private childExitCode: number | null = null;
++  private childExitSignal: NodeJS.Signals | null = null;
++
++  constructor(args: string[]) {
++    super();
++    this.child = spawn("zstd", args, { stdio: ["pipe", "pipe", "ignore"] });
++    this.child.stdout!.on("data", (chunk: Buffer) => {
++      if (!this.push(chunk)) {
++        this.child.stdout!.pause();
++      }
++    });
++    this.child.on("error", (err) => this.destroy(err));
++    this.child.on("close", (code, signal) => {
++      this.childClosed = true;
++      this.childExitCode = code;
++      this.childExitSignal = signal;
++    });
++    this.child.stdin!.on("error", (err) => this.destroy(err));
++  }
++
++  _read(): void {
++    this.child.stdout?.resume();
++  }
++
++  _transform(
++    chunk: Buffer,
++    _encoding: BufferEncoding,
++    callback: (error?: Error | null) => void,
++  ): void {
++    if (this.child.stdin!.write(chunk)) {
++      callback();
++    } else {
++      this.child.stdin!.once("drain", () => callback());
++    }
++  }
++
++  _flush(callback: (error?: Error | null) => void): void {
++    this.child.stdin!.end();
++    const finish = (): void => {
++      if (this.childExitCode === 0) {
++        callback();
++        return;
++      }
++      callback(
++        new Error(
++          this.childExitCode !== null
++            ? `zstd exited with code ${this.childExitCode}`
++            : `zstd was terminated by signal ${this.childExitSignal}`,
++        ),
++      );
++    };
++    if (this.childClosed) {
++      finish();
++    } else {
++      this.child.once("close", finish);
++    }
++  }
++
++  _destroy(
++    error: Error | null,
++    callback: (error?: Error | null) => void,
++  ): void {
++    try {
++      this.child.kill("SIGTERM");
++    } catch {
++      // already gone
++    }
++    callback(error);
++  }
++}
++
++/** zstd exists and can be executed here. */
+ export function zstdProcessAvailable(): boolean {
+   if (process.env["FAST_CACHE_ZSTD_PROCESS"] === "0") {
+     return false;
+@@ -164,7 +243,42 @@ function saveZstdLevel(): number {
+   return adaptivePolicy?.level ?? 3;
+ }
+ 
++function defaultZstdThreads(): string {
++  const count =
++    typeof availableParallelism === "function"
++      ? availableParallelism()
++      : cpus().length;
++  // zstd auto uses the available macOS cores; native testing on the
++  // Playwright browser cache showed -T0 faster than leaving one core idle.
++  // On Linux leave a core for the producer/encoder and upload loop.
++  if (process.platform === "darwin") {
++    return "0";
++  }
++  // Leave a core for the tar producer and upload loop. The JS or native
++  // encoder handles every entry while zstd compresses, so using every core
++  // for zstd was slower on the 4-vCPU arm64 runner (about 7-10% in local
++  // mock saves). FAST_CACHE_ZSTD_THREADS overrides the count.
++  return count >= 3 ? String(count - 1) : "0";
++}
++
+ export function createSaveCompressor(method: CompressionMethod): Transform {
++  if (method !== CompressionMethod.Gzip && zstdProcessAvailable()) {
++    const level = saveZstdLevel();
++    const threads =
++      process.env["FAST_CACHE_ZSTD_THREADS"] ??
++      (adaptivePolicy?.threads === "all" ? "0" : defaultZstdThreads());
++    const args = ["-q", `-${level}`, `-T${threads}`];
++    const defaultJobSize = level <= 3 ? "1048576" : "0";
++    const jobSize = parseInt(
++      process.env["FAST_CACHE_ZSTD_JOB_SIZE"] ?? defaultJobSize,
++      10,
++    );
++    // Keep the per-worker input buffers smaller at the normal save levels.
++    if (Number.isSafeInteger(jobSize) && jobSize > 0) {
++      args.push(`-B${jobSize}`);
++    }
++    return new ZstdProcessCompressor(args);
++  }
+   return createCompressor(
+     method,
+     method === CompressionMethod.Gzip ? undefined : saveZstdLevel(),
+diff --git a/test/compression-guard.test.ts b/test/compression-guard.test.ts
+index 17c5a36..fde4a18 100644
+--- a/test/compression-guard.test.ts
++++ b/test/compression-guard.test.ts
+@@ -1,8 +1,14 @@
+ import { expect, test } from "bun:test";
++import { chmod, writeFile } from "node:fs/promises";
++import * as path from "node:path";
+ import { Transform } from "node:stream";
+ 
+-import { compressIterable } from "../src/archive/compression";
++import {
++  compressIterable,
++  createSaveCompressor,
++} from "../src/archive/compression";
+ import { CompressionMethod } from "../src/constants";
++import { cleanup, tempDir } from "./helpers";
+ 
+ /** Emits one chunk and then EOF while the producer still has input left. */
+ class EndsEarly extends Transform {
+@@ -50,3 +56,34 @@ test("a compressor that ends before the input is exhausted fails the save", asyn
+   };
+   await expect(consume()).rejects.toThrow(/ended before the input/);
+ });
++
++test("a zstd process that exits non-zero fails the save", async () => {
++  if (process.platform === "win32") return;
++  const dir = await tempDir("fast-cache-zstd-");
++  const oldPath = process.env["PATH"];
++  try {
++    const fake = path.join(dir, "zstd");
++    await writeFile(
++      fake,
++      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "zstd v1.5.0"; exit 0; fi\ncat >/dev/null\nexit 1\n',
++    );
++    await chmod(fake, 0o755);
++    process.env["PATH"] = `${dir}:${oldPath ?? ""}`;
++
++    const compressor = createSaveCompressor(CompressionMethod.Zstd);
++    const done = new Promise<void>((resolve, reject) => {
++      compressor.on("data", () => {});
++      compressor.on("end", resolve);
++      compressor.on("error", reject);
++    });
++    compressor.end(Buffer.alloc(64 * 1024));
++    await expect(done).rejects.toThrow(/zstd exited with code 1/);
++  } finally {
++    if (oldPath === undefined) {
++      delete process.env["PATH"];
++    } else {
++      process.env["PATH"] = oldPath;
++    }
++    await cleanup(dir);
++  }
++});
