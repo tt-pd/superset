@@ -15,12 +15,12 @@ jobs:
         working-directory: superset-frontend
         run: npm ci
       - uses: actions/checkout@v4
-        with: { repository: yoshi-taka/fast-cache-action, ref: df7b559c746a56f70250d30e9e7561681f980b02, path: fca-H }
+        with: { repository: yoshi-taka/fast-cache-action, ref: 565ec5b077e1babfafe6011d1ba5a53a9fa0273e, path: fca-H }
       - uses: actions/checkout@v4
-        with: { repository: yoshi-taka/fast-cache-action, ref: 15b0b8c26fd1fcdca3463e04eebbaf42e770b5bf, path: fca-A }
+        with: { repository: yoshi-taka/fast-cache-action, ref: a9ac0fb9ab110d3fcb3a6cb60ed120fd457cec09, path: fca-A }
       - name: run
         run: |
-          mv fca-H "$RUNNER_TEMP/H"; mv fca-A "$RUNNER_TEMP/A"; cp -R "$RUNNER_TEMP/H" "$RUNNER_TEMP/P"
-          git -C "$RUNNER_TEMP/P" apply "$GITHUB_WORKSPACE/.bench/oneshot.patch"
-          for v in H A P; do (cd "$RUNNER_TEMP/$v" && bun install --frozen-lockfile); done
-          bash .bench/nv.sh superset-frontend/node_modules split:H:X=1 split-AA:H:X=1 single:H:FAST_CACHE_PARALLEL_SAVE=0 'single-w6:H:FAST_CACHE_PARALLEL_SAVE=0 FAST_CACHE_ZSTD_WORKERS=6' single-oneshot:P:FAST_CACHE_PARALLEL_SAVE=0 oldcli-split:A:X=1
+          mv fca-H "$RUNNER_TEMP/H"; mv fca-A "$RUNNER_TEMP/A"; 
+          for v in H A; do (cd "$RUNNER_TEMP/$v" && bun install --frozen-lockfile); done
+          bash .bench/rt.sh superset-frontend/node_modules
+          bash .bench/nv.sh superset-frontend/node_modules split-old:A:X=1 split-new:H:X=1 split-new-AA:H:X=1 single-new:H:FAST_CACHE_PARALLEL_SAVE=0
