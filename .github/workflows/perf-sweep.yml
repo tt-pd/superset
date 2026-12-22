@@ -1,0 +1,259 @@
+name: perf-sweep
+on:
+  workflow_dispatch:
+    inputs:
+      runner: { description: runner label, default: ubuntu-24.04 }
+permissions: { contents: read, actions: write }
+env:
+  PATHS: |
+    ~/.npm
+    superset-frontend/node_modules
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules > /tmp/manifest.before
+      - uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}" }
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-default.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-default-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-default.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified default"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww1.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"1","FAST_CACHE_METRICS_FILE":"/tmp/m-ww1-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww1.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified ww1"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww4.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"4","FAST_CACHE_METRICS_FILE":"/tmp/m-ww4-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww4.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified ww4"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww8.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-ww8-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww8.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified ww8"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-extract256.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_EXTRACT_CONCURRENCY":"256","FAST_CACHE_MAX_BUFFERED_BYTES":"536870912","FAST_CACHE_METRICS_FILE":"/tmp/m-extract256-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-extract256.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified extract256"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-nogc.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_GC_EVERY":"0","FAST_CACHE_METRICS_FILE":"/tmp/m-nogc-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-nogc.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified nogc"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-dl8.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-dl8-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-dl8.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified dl8"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-dl32.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"32","FAST_CACHE_METRICS_FILE":"/tmp/m-dl32-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-dl32.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified dl32"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-noprefetch.1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_INODE_PREFETCH":"0","FAST_CACHE_METRICS_FILE":"/tmp/m-noprefetch-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-noprefetch.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified noprefetch"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-orig.1
+      - uses: ./.bench/node-orig
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-node-orig-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-orig.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified node-orig"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-par16.1
+      - uses: ./.bench/node-par
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-node-par16-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-par16.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified node-par16"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-par8.1
+      - uses: ./.bench/node-par
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-node-par8-1.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-par8.1
+      - run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified node-par8"
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-par8.2
+      - uses: ./.bench/node-par
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-node-par8-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-par8.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-par16.2
+      - uses: ./.bench/node-par
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-node-par16-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-par16.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-orig.2
+      - uses: ./.bench/node-orig
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-node-orig-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-orig.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-noprefetch.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_INODE_PREFETCH":"0","FAST_CACHE_METRICS_FILE":"/tmp/m-noprefetch-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-noprefetch.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-dl32.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"32","FAST_CACHE_METRICS_FILE":"/tmp/m-dl32-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-dl32.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-dl8.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-dl8-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-dl8.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-nogc.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_GC_EVERY":"0","FAST_CACHE_METRICS_FILE":"/tmp/m-nogc-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-nogc.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-extract256.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_EXTRACT_CONCURRENCY":"256","FAST_CACHE_MAX_BUFFERED_BYTES":"536870912","FAST_CACHE_METRICS_FILE":"/tmp/m-extract256-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-extract256.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww8.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-ww8-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww8.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww4.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"4","FAST_CACHE_METRICS_FILE":"/tmp/m-ww4-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww4.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww1.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"1","FAST_CACHE_METRICS_FILE":"/tmp/m-ww1-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww1.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-default.2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-default-2.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-default.2
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-default.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-default-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-default.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww1.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"1","FAST_CACHE_METRICS_FILE":"/tmp/m-ww1-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww1.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww4.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"4","FAST_CACHE_METRICS_FILE":"/tmp/m-ww4-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww4.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-ww8.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_WRITE_WORKERS":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-ww8-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-ww8.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-extract256.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_EXTRACT_CONCURRENCY":"256","FAST_CACHE_MAX_BUFFERED_BYTES":"536870912","FAST_CACHE_METRICS_FILE":"/tmp/m-extract256-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-extract256.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-nogc.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_GC_EVERY":"0","FAST_CACHE_METRICS_FILE":"/tmp/m-nogc-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-nogc.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-dl8.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-dl8-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-dl8.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-dl32.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"32","FAST_CACHE_METRICS_FILE":"/tmp/m-dl32-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-dl32.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-noprefetch.3
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        env: {"FAST_CACHE_INODE_PREFETCH":"0","FAST_CACHE_METRICS_FILE":"/tmp/m-noprefetch-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-noprefetch.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-orig.3
+      - uses: ./.bench/node-orig
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-node-orig-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-orig.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-par16.3
+      - uses: ./.bench/node-par
+        env: {"FAST_CACHE_METRICS_FILE":"/tmp/m-node-par16-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-par16.3
+      - run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-node-par8.3
+      - uses: ./.bench/node-par
+        env: {"FAST_CACHE_DOWNLOAD_CONCURRENCY":"8","FAST_CACHE_METRICS_FILE":"/tmp/m-node-par8-3.jsonl"}
+        with: { path: "${{ env.PATHS }}", key: "sweep-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-node-par8.3
+      - if: always()
+        run: |
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=sweep-${{ github.run_id }}-${{ github.run_attempt }}" >/dev/null || true
+          for f in /tmp/m-*.jsonl; do echo "METRIC $(basename $f .jsonl) $(head -1 $f)"; done
+          ./.bench/summary.sh
+        env: { GH_TOKEN: "${{ github.token }}" }

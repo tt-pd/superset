@@ -1,0 +1,38 @@
+name: 'Fast Cache Restore'
+description: 'Restore cached dependencies and build outputs without saving them afterwards'
+author: 'fast-cache-action contributors'
+inputs:
+  path:
+    description: 'Files, directories, or wildcard patterns to restore'
+    required: true
+  key:
+    description: 'Explicit key of the cache entry to restore'
+    required: true
+  restore-keys:
+    description: 'Ordered multiline list of prefix keys to try when no entry matches `key`. A partial match sets `cache-hit` to false.'
+    required: false
+  enableCrossOsArchive:
+    description: 'When true, allow an archive written on another operating system to be restored'
+    default: 'false'
+    required: false
+  fail-on-cache-miss:
+    description: 'Fail the workflow when no cache entry is found'
+    default: 'false'
+    required: false
+  lookup-only:
+    description: 'Check whether an entry exists for the given key inputs without downloading it'
+    default: 'false'
+    required: false
+outputs:
+  cache-hit:
+    description: 'Boolean string that reports whether the primary key matched exactly'
+  cache-primary-key:
+    description: 'Resolved primary key that was used for the lookup'
+  cache-matched-key:
+    description: 'Key of the entry that was restored, which may be the primary key or a restore-key match'
+runs:
+  using: 'node24'
+  main: 'main.js'
+branding:
+  icon: 'archive'
+  color: 'gray-dark'
