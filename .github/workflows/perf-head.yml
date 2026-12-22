@@ -1,0 +1,26 @@
+name: perf-head
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  deep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - uses: actions/checkout@v4
+        with: { repository: yoshi-taka/fast-cache-action, ref: f9b47f4a57336d7d445584872395acc50737a7ce, path: fca-old }
+      - uses: actions/checkout@v4
+        with: { repository: yoshi-taka/fast-cache-action, ref: 15b0b8c26fd1fcdca3463e04eebbaf42e770b5bf, path: fca-new }
+      - name: run
+        run: |
+          for v in old new; do mv fca-$v "$RUNNER_TEMP/$v"; (cd "$RUNNER_TEMP/$v" && bun install --frozen-lockfile); done
+          bash .bench/head.sh superset-frontend/node_modules
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: prof, path: "${{ runner.temp }}/prof", retention-days: 7 }
