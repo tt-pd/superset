@@ -1,0 +1,14 @@
+diff --git a/src/archive/parallelFrames.ts b/src/archive/parallelFrames.ts
+index 6ae2b07..9c80c12 100644
+--- a/src/archive/parallelFrames.ts
++++ b/src/archive/parallelFrames.ts
+@@ -22,6 +22,9 @@ function encodeSkippableJson(value: object): Buffer {
+ }
+ 
+ function compressSegment(data: Buffer, level: number): Promise<Buffer> {
++  if (typeof Bun !== "undefined") {
++    return Bun.zstdCompress(data, { level });
++  }
+   return new Promise((resolve, reject) => {
+     const compressor = createZstdCompress({
+       params: { [zlibConstants.ZSTD_c_compressionLevel]: level },
