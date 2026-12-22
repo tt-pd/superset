@@ -1,0 +1,86 @@
+name: bench-cache
+# Compare actions/cache with yoshi-taka/fast-cache-action on the real data produced by this repo's own install/build.
+# Repo cache quota is 10GB: two entries at a time, deleted after each round.
+on:
+  workflow_dispatch:
+    inputs:
+      runner: { description: runner label, default: ubuntu-24.04 }
+permissions: { contents: read, actions: write }
+env:
+  PATHS: |
+    ~/.npm
+    superset-frontend/node_modules
+jobs:
+  bench:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 240
+    env: { FAST_CACHE_METRICS: "1" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - name: payload size
+        run: du -sh $HOME/.npm superset-frontend/node_modules; find $HOME/.npm superset-frontend/node_modules | wc -l
+      - name: manifest
+        run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules > /tmp/manifest.before
+      - run: ./.bench/mark.sh start-save-base-1
+      - uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "bench-base-1-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-base-1
+      - run: ./.bench/mark.sh start-save-fast-1
+      - uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "bench-fast-1-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-fast-1
+      - name: clean + drop page cache (base-1)
+        run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-restore-base-1
+      - uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "bench-base-1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-base-1
+      - name: verify (base-1)
+        run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "restore base-1 verified"
+      - name: clean + drop page cache (fast-1)
+        run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-restore-fast-1
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "bench-fast-1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-fast-1
+      - name: verify (fast-1)
+        run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "restore fast-1 verified"
+      - name: delete bench caches
+        run: for k in base-1 fast-1; do gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=bench-$k-${{ github.run_id }}"; done
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: ./.bench/mark.sh start-save-fast-2
+      - uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "bench-fast-2-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-fast-2
+      - run: ./.bench/mark.sh start-save-base-2
+      - uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "bench-base-2-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-base-2
+      - name: clean + drop page cache (fast-2)
+        run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-restore-fast-2
+      - uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "bench-fast-2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-fast-2
+      - name: verify (fast-2)
+        run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "restore fast-2 verified"
+      - name: clean + drop page cache (base-2)
+        run: ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules
+      - run: ./.bench/mark.sh start-restore-base-2
+      - uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "bench-base-2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-base-2
+      - name: verify (base-2)
+        run: ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "restore base-2 verified"
+      - name: delete bench caches
+        run: for k in fast-2 base-2; do gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=bench-$k-${{ github.run_id }}"; done
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: summary
+        run: ./.bench/summary.sh
