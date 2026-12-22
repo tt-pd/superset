@@ -1,0 +1,84 @@
+diff --git a/src/archive/framed.ts b/src/archive/framed.ts
+index 275c0a9..ed0d0ab 100644
+--- a/src/archive/framed.ts
++++ b/src/archive/framed.ts
+@@ -28,6 +28,7 @@ import {
+   addStats,
+   linkedFileStream,
+   mtimeOf,
++  fragmentConcurrency,
+   planParallelFragments,
+   readFragmentSidecar,
+   toArchiveName,
+@@ -252,14 +253,13 @@ async function* generateFramedArchive(
+ 
+   // Total frames and concurrently compressing frames are separate knobs:
+   // every group stays a frame in archive order, while at most `concurrency`
+-  // child processes run at once. The default (all frames) preserves the
+-  // previous behaviour.
++  // child processes run at once.
+   const concurrency = Math.max(
+     1,
+     Math.min(
+       items.length,
+       parseInt(process.env["FAST_CACHE_FRAGMENT_CONCURRENCY"] ?? "0", 10) ||
+-        items.length,
++        fragmentConcurrency(),
+     ),
+   );
+   let running = 0;
+diff --git a/src/archive/writer.ts b/src/archive/writer.ts
+index bb7e5de..9374931 100644
+--- a/src/archive/writer.ts
++++ b/src/archive/writer.ts
+@@ -32,6 +32,7 @@ export { createSingleTarStream } from "./writer/single";
+ export {
+   addStats,
+   createParallelTarStream,
++  fragmentConcurrency,
+   linkedFileStream,
+   planParallelFragments,
+   readFragmentSidecar,
+diff --git a/src/archive/writer/parallel.ts b/src/archive/writer/parallel.ts
+index 7b2c4cf..b396fd1 100644
+--- a/src/archive/writer/parallel.ts
++++ b/src/archive/writer/parallel.ts
+@@ -208,6 +208,13 @@ function splitGroups(
+   return groups;
+ }
+ 
++const FramesPerWorker = 4;
++
++/** Default number of fragment processes; leaves one CPU for this process. */
++export function fragmentConcurrency(): number {
++  return Math.min(4, Math.max(1, cpus().length - 1));
++}
++
+ /** Decide whether the tree is large enough for parallel fragments. */
+ export async function planParallelFragments(
+   options: TarCreateOptions,
+@@ -247,11 +254,11 @@ export async function planParallelFragments(
+     process.env["FAST_CACHE_PARALLEL_WORKERS"] ?? "0",
+     10,
+   );
+-  // An explicit frame count is honoured up to the number of children: with
+-  // the separate concurrency limit, total frames no longer have to fit the
+-  // CPU count. The default still avoids oversubscribing the machine.
++  // Several small frames per concurrent worker balance the load without
++  // walking the tree first: a worker that finishes early takes the next frame.
++  // The number of running processes is limited separately.
+   const workers = Math.min(
+-    requested > 0 ? requested : Math.min(4, Math.max(1, cpus().length - 1)),
++    requested > 0 ? requested : fragmentConcurrency() * FramesPerWorker,
+     children.length,
+   );
+   if (workers < 2) {
+@@ -262,7 +269,7 @@ export async function planParallelFragments(
+     0,
+     parseFloat(process.env["FAST_CACHE_FIRST_FRAME_FRACTION"] ?? "0.5") || 0,
+   );
+-  const balance = process.env["FAST_CACHE_PARALLEL_BALANCE"] !== "0";
++  const balance = process.env["FAST_CACHE_PARALLEL_BALANCE"] === "1";
+   let groups: string[][];
+   let estimatedBytes: number[] = [];
+   if (balance) {

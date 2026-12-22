@@ -1,0 +1,25 @@
+name: perf-abc
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  deep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - uses: actions/checkout@v4
+        with: { repository: yoshi-taka/fast-cache-action, ref: 15b0b8c26fd1fcdca3463e04eebbaf42e770b5bf, path: fca-A }
+      - uses: actions/checkout@v4
+        with: { repository: yoshi-taka/fast-cache-action, ref: 77d282dede25956b5e8cd2f9e4458a6a4a240127, path: fca-B }
+      - name: run
+        run: |
+          mv fca-A "$RUNNER_TEMP/A"; mv fca-B "$RUNNER_TEMP/B"; cp -R "$RUNNER_TEMP/B" "$RUNNER_TEMP/C"
+          git -C "$RUNNER_TEMP/C" apply "$GITHUB_WORKSPACE/.bench/frag.patch"
+          for v in A B C; do (cd "$RUNNER_TEMP/$v" && bun install --frozen-lockfile); done
+          bash .bench/abc.sh superset-frontend/node_modules A-split:A:X=1 B-split:B:X=1 C-split:C:X=1 A-single:A:FAST_CACHE_PARALLEL_SAVE=0 B-single:B:FAST_CACHE_PARALLEL_SAVE=0
