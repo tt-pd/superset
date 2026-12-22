@@ -1,0 +1,24 @@
+name: perf-deep
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  deep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - uses: actions/checkout@v4
+        with: { repository: yoshi-taka/fast-cache-action, ref: v0.3.1, path: fca-src }
+      - name: run
+        run: |
+          mv fca-src "$RUNNER_TEMP/fca" && cp .bench/gcstat.ts "$RUNNER_TEMP/" && (cd "$RUNNER_TEMP/fca" && bun install --frozen-lockfile)
+          bash .bench/deep.sh superset-frontend/node_modules
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: prof, path: "${{ runner.temp }}/prof", retention-days: 7 }
