@@ -1,0 +1,32 @@
+diff --git a/src/archive/reader.ts b/src/archive/reader.ts
+index 8418671..5e3a2d9 100644
+--- a/src/archive/reader.ts
++++ b/src/archive/reader.ts
+@@ -659,12 +659,24 @@ export class TarExtractor {
+     if (this.symlinkParents.size === 0) {
+       return false;
+     }
+-    for (const blocked of this.symlinkParents) {
+-      if (isUnderNormalized(target, blocked)) {
++    if (isWindows()) {
++      for (const blocked of this.symlinkParents) {
++        if (isUnderNormalized(target, blocked)) {
++          return true;
++        }
++      }
++      return false;
++    }
++    for (let current = target; ; ) {
++      if (this.symlinkParents.has(current)) {
+         return true;
+       }
++      const parent = path.dirname(current);
++      if (parent === current) {
++        return false;
++      }
++      current = parent;
+     }
+-    return false;
+   }
+ 
+   /**

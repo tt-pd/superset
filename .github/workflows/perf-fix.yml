@@ -1,0 +1,22 @@
+name: perf-fix
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  deep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - uses: actions/checkout@v4
+        with: { repository: yoshi-taka/fast-cache-action, ref: f9b47f4a57336d7d445584872395acc50737a7ce, path: fca-src }
+      - name: run
+        run: |
+          mv fca-src "$RUNNER_TEMP/main" && (cd "$RUNNER_TEMP/main" && bun install --frozen-lockfile)
+          cp -R "$RUNNER_TEMP/main" "$RUNNER_TEMP/fix" && git -C "$RUNNER_TEMP/fix" apply "$GITHUB_WORKSPACE/.bench/symlink.patch"
+          bash .bench/fix.sh
