@@ -1,0 +1,314 @@
+name: bench-latest
+on:
+  workflow_dispatch:
+    inputs:
+      runner: { description: runner label, default: ubuntu-24.04 }
+permissions: { contents: read, actions: write }
+env:
+  PATHS: |
+    ~/.npm
+    superset-frontend/node_modules
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy: { fail-fast: false, max-parallel: 3, matrix: { vm: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version-file: superset-frontend/.nvmrc }
+      - name: install (real data)
+        working-directory: superset-frontend
+        run: npm ci
+      - run: du -sh $HOME/.npm superset-frontend/node_modules; ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules > /tmp/manifest.before
+      - if: matrix.vm == 1 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-head.1
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-1-vm1-${{ github.run_id }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: ./.bench/mark.sh end-save-head.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-head.1
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-1-vm1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 1 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-head.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified head"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-head-1-vm1-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-base.1
+      - if: matrix.vm == 2 && !cancelled()
+        uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-1-vm2-${{ github.run_id }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: ./.bench/mark.sh end-save-base.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-base.1
+      - if: matrix.vm == 2 && !cancelled()
+        uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-1-vm2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 2 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-base.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified base"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-base-1-vm2-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-v031.1
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-1-vm3-${{ github.run_id }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: ./.bench/mark.sh end-save-v031.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-v031.1
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-1-vm3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 3 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-v031.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified v031"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-v031-1-vm3-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-base.1
+      - if: matrix.vm == 1 && !cancelled()
+        uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-1-vm1-${{ github.run_id }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: ./.bench/mark.sh end-save-base.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-base.1
+      - if: matrix.vm == 1 && !cancelled()
+        uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-1-vm1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 1 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-base.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified base"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-base-1-vm1-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-v031.1
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-1-vm2-${{ github.run_id }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: ./.bench/mark.sh end-save-v031.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-v031.1
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-1-vm2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 2 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-v031.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified v031"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-v031-1-vm2-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-head.1
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-1-vm3-${{ github.run_id }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: ./.bench/mark.sh end-save-head.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-head.1
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-1-vm3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 3 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-head.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified head"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-head-1-vm3-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-v031.1
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-1-vm1-${{ github.run_id }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: ./.bench/mark.sh end-save-v031.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-v031.1
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-1-vm1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 1 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-v031.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified v031"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-v031-1-vm1-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-head.1
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-1-vm2-${{ github.run_id }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: ./.bench/mark.sh end-save-head.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-head.1
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-1-vm2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 2 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-head.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified head"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-head-1-vm2-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-base.1
+      - if: matrix.vm == 3 && !cancelled()
+        uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-1-vm3-${{ github.run_id }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: ./.bench/mark.sh end-save-base.1 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-base.1
+      - if: matrix.vm == 3 && !cancelled()
+        uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-1-vm3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 3 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-base.1
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified base"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-base-1-vm3-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-base.2
+      - if: matrix.vm == 1 && !cancelled()
+        uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-2-vm1-${{ github.run_id }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: ./.bench/mark.sh end-save-base.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-base.2
+      - if: matrix.vm == 1 && !cancelled()
+        uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-2-vm1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 1 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-base.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified base"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-base-2-vm1-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-v031.2
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-2-vm2-${{ github.run_id }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: ./.bench/mark.sh end-save-v031.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-v031.2
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-2-vm2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 2 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-v031.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified v031"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-v031-2-vm2-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-head.2
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-2-vm3-${{ github.run_id }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: ./.bench/mark.sh end-save-head.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-head.2
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-2-vm3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 3 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-head.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified head"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-head-2-vm3-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-v031.2
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-2-vm1-${{ github.run_id }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: ./.bench/mark.sh end-save-v031.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-v031.2
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-2-vm1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 1 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-v031.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified v031"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-v031-2-vm1-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-head.2
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-2-vm2-${{ github.run_id }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: ./.bench/mark.sh end-save-head.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-head.2
+      - if: matrix.vm == 2 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-2-vm2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 2 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-head.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified head"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-head-2-vm2-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-base.2
+      - if: matrix.vm == 3 && !cancelled()
+        uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-2-vm3-${{ github.run_id }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: ./.bench/mark.sh end-save-base.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-base.2
+      - if: matrix.vm == 3 && !cancelled()
+        uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-2-vm3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 3 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-base.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified base"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-base-2-vm3-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-head.2
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-2-vm1-${{ github.run_id }}" }
+      - if: matrix.vm == 1 && !cancelled()
+        run: ./.bench/mark.sh end-save-head.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-head.2
+      - if: matrix.vm == 1 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@6a7b6a66c7d839e9730c820805a1dad8c15b4769
+        with: { path: "${{ env.PATHS }}", key: "latest-head-2-vm1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 1 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-head.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified head"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-head-2-vm1-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-base.2
+      - if: matrix.vm == 2 && !cancelled()
+        uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-2-vm2-${{ github.run_id }}" }
+      - if: matrix.vm == 2 && !cancelled()
+        run: ./.bench/mark.sh end-save-base.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-base.2
+      - if: matrix.vm == 2 && !cancelled()
+        uses: actions/cache/restore@v4
+        with: { path: "${{ env.PATHS }}", key: "latest-base-2-vm2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 2 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-base.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified base"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-base-2-vm2-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: sync && ./.bench/mark.sh start-save-v031.2
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-2-vm3-${{ github.run_id }}" }
+      - if: matrix.vm == 3 && !cancelled()
+        run: ./.bench/mark.sh end-save-v031.2 && ./.bench/clean.sh $HOME/.npm superset-frontend/node_modules && ./.bench/mark.sh start-restore-v031.2
+      - if: matrix.vm == 3 && !cancelled()
+        uses: yoshi-taka/fast-cache-action/restore@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "latest-v031-2-vm3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.vm == 3 && !cancelled()
+        run: |
+          ./.bench/mark.sh end-restore-v031.2
+          ./.bench/manifest.sh $HOME/.npm superset-frontend/node_modules | diff - /tmp/manifest.before && echo "verified v031"
+          gh api -X DELETE "repos/${{ github.repository }}/actions/caches?key=latest-v031-2-vm3-${{ github.run_id }}" >/dev/null
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: always()
+        run: ./.bench/summary.sh
